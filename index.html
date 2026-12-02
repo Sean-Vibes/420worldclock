@@ -114,23 +114,43 @@
     function getNext420(tz) {
         try {
             const now = new Date();
-            // Get local time in the target zone
-            const zoneTime = new Date(now.toLocaleString("en-US", { timeZone: tz }));
             
-            // Generate list of possible 4:20 targets (Today AM, Today PM, Tomorrow AM)
-            let targets = [];
-            let t1 = new Date(zoneTime); t1.setHours(4, 20, 0, 0);
-            let t2 = new Date(zoneTime); t2.setHours(16, 20, 0, 0);
-            let t3 = new Date(zoneTime); t3.setDate(t3.getDate() + 1); t3.setHours(4, 20, 0, 0);
-            
-            targets.push(t1, t2, t3);
+            // Extract exact wall-clock numbers in the target timezone without local browser interference
+            const formatter = new Intl.DateTimeFormat('en-US', {
+                timeZone: tz,
+                hourCycle: 'h23', // Strictly 0-23 (prevents midnight '24' bugs in Chrome)
+                year: 'numeric',
+                month: 'numeric',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: 'numeric',
+                second: 'numeric'
+            });
 
-            // Find the first target that is later than "now" in that zone
-            for (let target of targets) {
-                let diff = target - zoneTime;
-                if (diff > 0) return diff;
+            const parts = formatter.formatToParts(now);
+            const p = {};
+            for (const part of parts) {
+                p[part.type] = parseInt(part.value, 10);
             }
-        } catch (e) { return Infinity; }
+
+            // Build timestamps in UTC (which has zero DST transitions)
+            const currentZoneUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, now.getMilliseconds());
+
+            const targets = [
+                Date.UTC(p.year, p.month - 1, p.day, 4, 20, 0, 0),      // Today 4:20 AM
+                Date.UTC(p.year, p.month - 1, p.day, 16, 20, 0, 0),     // Today 4:20 PM
+                Date.UTC(p.year, p.month - 1, p.day + 1, 4, 20, 0, 0)   // Tomorrow 4:20 AM
+            ];
+
+            for (let targetUtc of targets) {
+                let diff = targetUtc - currentZoneUtc;
+                if (diff > 0) {
+                    return diff;
+                }
+            }
+        } catch (e) { 
+            return Infinity; 
+        }
         return Infinity;
     }
 
@@ -145,6 +165,9 @@
                 closest = { diff: diff, name: loc.name };
             }
         });
+
+        // Guard against any failed sync
+        if (!Number.isFinite(closest.diff)) return;
 
         // Current remaining seconds
         let secRemaining = Math.floor(closest.diff / 1000);
